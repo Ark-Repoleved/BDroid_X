@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 sys.path.append(os.path.join(os.path.dirname(__file__), 'vendor'))
@@ -71,16 +72,16 @@ def _normalize_quality(quality):
     return 'SD' if str(quality).upper() == 'SD' else 'HD'
 
 
-def ensure_catalog_index(output_dir, quality='HD', progress_callback=None, force=False):
+def ensure_catalog_index(output_dir, quality='HD', progress_callback=None, force=False, check_version=False):
     """Load or (re)build the catalog index. Returns (index, error)."""
     _ensure_temp_dir(output_dir)
     with _index_lock:
-        return _ensure_catalog_index(output_dir, quality, progress_callback, force)
+        return _ensure_catalog_index(output_dir, quality, progress_callback, force, check_version)
 
 
-def _ensure_catalog_index(output_dir, quality, progress_callback, force):
+def _ensure_catalog_index(output_dir, quality, progress_callback, force, check_version=False):
     quality = _normalize_quality(quality)
-    if not force and _index_state['index'] is not None and _index_state['quality'] == quality:
+    if not force and not check_version and _index_state['index'] is not None and _index_state['quality'] == quality:
         return _index_state['index'], None
 
     _report(progress_callback, 'Checking game bundle version...')
@@ -133,37 +134,62 @@ def _ensure_catalog_index(output_dir, quality, progress_callback, force):
 # Character metadata
 # ---------------------------------------------------------------------------
 
-def update_character_data(output_dir, quality='HD'):
+CHARACTERS_REFRESH_TTL_SEC = 6 * 3600
+
+
+def update_character_data(output_dir, quality='HD', force=False):
     """Refresh characters.json / bundle_hints.json. Returns (status, message)."""
     try:
         norm_quality = _normalize_quality(quality)
-        index, error = ensure_catalog_index(output_dir, norm_quality)
+        index, error = ensure_catalog_index(output_dir, norm_quality, check_version=bool(force))
         if error:
             return 'FAILED', error
 
         characters_path = Path(output_dir) / 'characters.json'
+        hints_path = Path(output_dir) / 'bundle_hints.json'
         stored_version = None
         stored_quality = None
+        old_characters = None
         if characters_path.exists():
             try:
                 with open(characters_path, 'r', encoding='utf-8') as handle:
                     payload = json.load(handle)
                     stored_version = payload.get('version')
                     stored_quality = payload.get('quality')
+                    old_characters = payload.get('characters')
             except (OSError, ValueError):
                 stored_version = None
                 stored_quality = None
+                old_characters = None
 
-        if stored_version == index.get('version') and stored_quality == norm_quality:
-            hints_path = Path(output_dir) / 'bundle_hints.json'
-            if hints_path.exists():
-                character_scraper.load_bundle_hints(output_dir)
-                return 'SKIPPED', 'characters.json is already up to date.'
+        is_fresh = False
+        if (not force and stored_version == index.get('version')
+                and stored_quality == norm_quality and hints_path.exists()):
+            try:
+                age = time.time() - characters_path.stat().st_mtime
+                is_fresh = 0 <= age < CHARACTERS_REFRESH_TTL_SEC
+            except OSError:
+                is_fresh = False
+
+        if is_fresh:
+            character_scraper.load_bundle_hints(output_dir)
+            return 'SKIPPED', 'characters.json is already up to date.'
 
         success, message = character_scraper.scrape_and_save_from_index(
             output_dir, index.get('version'), index, quality=norm_quality)
         if not success:
             return 'FAILED', message
+
+        if (stored_version == index.get('version')
+                and stored_quality == norm_quality and old_characters is not None):
+            try:
+                with open(characters_path, 'r', encoding='utf-8') as handle:
+                    new_payload = json.load(handle)
+                if new_payload.get('characters') == old_characters:
+                    return 'SKIPPED', 'characters.json is unchanged.'
+            except (OSError, ValueError):
+                pass
+
         return 'SUCCESS', 'Character data refreshed for version {} ({}).'.format(
             index.get('version'), norm_quality)
     except Exception:

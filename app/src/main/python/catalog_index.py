@@ -32,7 +32,7 @@ import re
 import struct
 from pathlib import Path
 
-INDEX_SCHEMA_VERSION = 3
+INDEX_SCHEMA_VERSION = 4
 BUNDLE_PROVIDER = "UnityEngine.ResourceManagement.ResourceProviders.AssetBundleProvider"
 
 _COMPOUND_EXTS = ('.skel.bytes', '.atlas.txt', '.skel.txt')
@@ -43,12 +43,13 @@ _EXACT_EXTS = (
 
 # Candidate scores.  Higher = stronger evidence that the bundle holds the
 # actual spine content referenced by the mod file.
-SCORE_SKELETON = 10    # exact .skel.bytes / .atlas.txt keys (cutscene data)
-SCORE_ASSET = 5        # exact Texture2D / TextAsset keys
-SCORE_PLAYABLE = 8     # family alias from a .playable timeline
-SCORE_PREFAB = 6       # family alias from a .prefab
-SCORE_FLAT_IMAGE = 2   # standalone artwork (Illust_1/...), not spine content
-SCORE_OTHER = 3        # other family alias sources
+SCORE_SKELETON_BUNDLE = 12  # dedicated skeletondata/<stem>.bundle matching stem
+SCORE_SKELETON = 10         # exact .skel.bytes / .atlas.txt keys (cutscene data)
+SCORE_ASSET = 5             # exact Texture2D / TextAsset keys
+SCORE_PLAYABLE = 8          # family alias from a .playable timeline
+SCORE_PREFAB = 6            # family alias from a .prefab
+SCORE_FLAT_IMAGE = 2        # standalone artwork (Illust_1/...), not spine content
+SCORE_OTHER = 3             # other family alias sources
 CENSOR_PENALTY = 1000
 
 _FLAT_IMAGE_DIRS = ('illust_1/', 'specialillust_1/', 'idcardicon_1/', 'lobbysettingthumb_1/')
@@ -153,6 +154,8 @@ _PRIMARY_PATH_HINTS = ('/illust_char/', '/illust_dating/', '/spine/', '/cutscene
 
 def _source_score(key, basename):
     lowered = key.lower()
+    if 'censorcloud' in lowered:
+        return 1
     if basename.endswith('.playable'):
         base = SCORE_PLAYABLE
     elif basename.endswith('.prefab'):
@@ -319,7 +322,7 @@ def build_catalog_index(catalog_content, version=None):
             continue
         bundle_names.setdefault(info['name'], info)
         censor_target = censored if 'censorship' in path.lower() else None
-        _add_candidate(exact, stem, info['name'], SCORE_SKELETON, censor_target)
+        _add_candidate(exact, stem, info['name'], SCORE_SKELETON_BUNDLE, censor_target)
 
     return {
         'schemaVersion': INDEX_SCHEMA_VERSION,

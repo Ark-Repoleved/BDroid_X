@@ -26,9 +26,10 @@ class ModRepository(
 ) {
 
     companion object {
-        // Bumped when the cached ModCacheInfo schema changes.
-        private const val MOD_CACHE_FILENAME = "mod_cache_v2.json"
+        // Bumped when the cached ModCacheInfo schema or resolution logic changes.
+        const val MOD_CACHE_FILENAME = "mod_cache_v3.json"
         private const val MOD_FILELIST_CACHE_FILENAME = "mod_filelist_cache_v1.json"
+        private const val CHARACTERS_JSON_FILENAME = "characters.json"
     }
 
     private fun shouldIgnoreModEntry(entryName: String?): Boolean {
@@ -208,9 +209,11 @@ class ModRepository(
                             displayType = bestMatch.type
                         }
                         else -> {
-                            displayCharacter = "Other"
-                            displayCostume = "Other"
-                            displayType = "misc"
+                            val fallbackType = inferFallbackType(resolvedFamilyKey, candidate.modDetails.fileNames)
+                            val fallbackLabel = (resolvedFamilyKey ?: candidate.modDetails.fileId)?.uppercase()
+                            displayCharacter = fallbackLabel ?: "Other"
+                            displayCostume = if (fallbackLabel != null) "New / Unlisted" else "Other"
+                            displayType = fallbackType
                         }
                     }
 
@@ -298,6 +301,11 @@ class ModRepository(
     private fun loadModCache(): Map<String, ModCacheInfo> {
         val cacheFile = getModCacheFile()
         if (!cacheFile.exists()) return emptyMap()
+
+        val charactersFile = File(context.filesDir, CHARACTERS_JSON_FILENAME)
+        if (charactersFile.exists() && charactersFile.lastModified() > cacheFile.lastModified()) {
+            return emptyMap()
+        }
 
         // If the catalog index was rebuilt (game update), cached resolutions are stale.
         val indexFile = context.filesDir.listFiles { file ->
@@ -409,6 +417,22 @@ class ModRepository(
         } catch (_: Exception) {
             ResolutionState.UNKNOWN
         }
+    }
+
+    private fun inferFallbackType(resolvedFamilyKey: String?, fileNames: List<String>): String {
+        val hasCutsceneKey = resolvedFamilyKey?.contains("cutscene", ignoreCase = true) == true
+        val hasCutsceneFile = fileNames.any { it.contains("cutscene", ignoreCase = true) }
+        if (hasCutsceneKey || hasCutsceneFile) return "cutscene"
+
+        val family = resolvedFamilyKey?.lowercase() ?: ""
+        if (family.startsWith("char") ||
+            family.startsWith("npc") ||
+            family.startsWith("illust_") ||
+            family.startsWith("specialillust")
+        ) {
+            return "idle"
+        }
+        return "misc"
     }
 
     private fun jsonArrayToStringList(array: JSONArray?): List<String> {

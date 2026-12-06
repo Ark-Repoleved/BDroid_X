@@ -155,12 +155,14 @@ def resolve_mod_folder(mod_file_names, index, hints=None):
             if bundle_name in match['censored']:
                 entry['censored'] = True
 
+    bundles = index.get('bundles') or {}
     ranked = sorted(
         scores.items(),
         key=lambda kv: (
             -kv[1]['covered'],
             -kv[1]['score'],
             kv[1]['censored'],
+            -(bundles.get(kv[0], {}).get('size') or 0),
             kv[0],
         ),
     )

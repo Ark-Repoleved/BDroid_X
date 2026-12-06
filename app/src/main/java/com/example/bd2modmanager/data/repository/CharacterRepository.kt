@@ -12,7 +12,6 @@ class CharacterRepository(private val context: Context) {
 
     companion object {
         private const val CHARACTERS_JSON_FILENAME = "characters.json"
-        private const val MOD_CACHE_FILENAME = "mod_cache_v2.json"
     }
 
     @Volatile
@@ -35,7 +34,7 @@ class CharacterRepository(private val context: Context) {
      * - "SKIPPED" means the local version was already up to date.
      * - "FAILED" means the update attempt failed.
      */
-    suspend fun updateCharacterData(quality: String): String {
+    suspend fun updateCharacterData(quality: String, force: Boolean = false): String {
         return withContext(Dispatchers.IO) {
             var status = "FAILED"
             try {
@@ -44,7 +43,7 @@ class CharacterRepository(private val context: Context) {
                 }
                 val py = Python.getInstance()
                 val mainScript = py.getModule("main_script")
-                val result = mainScript.callAttr("update_character_data", context.filesDir.absolutePath, quality).asList()
+                val result = mainScript.callAttr("update_character_data", context.filesDir.absolutePath, quality, force).asList()
                 val resultStatus = result[0].toString() // SUCCESS, SKIPPED, FAILED
                 val message = result[1].toString()
 
@@ -52,7 +51,7 @@ class CharacterRepository(private val context: Context) {
                     "SUCCESS" -> {
                         println("Successfully ran scraper and saved characters.json: $message")
                         // When a new characters.json is generated, the mod cache becomes invalid.
-                        val cacheFile = File(context.filesDir, MOD_CACHE_FILENAME)
+                        val cacheFile = File(context.filesDir, ModRepository.MOD_CACHE_FILENAME)
                         if (cacheFile.exists()) {
                             cacheFile.delete()
                             println("Deleted mod cache to force re-scan.")

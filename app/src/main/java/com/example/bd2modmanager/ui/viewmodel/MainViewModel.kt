@@ -216,7 +216,7 @@ class MainViewModel(private val savedStateHandle: SavedStateHandle) : ViewModel(
                 try {
                     _isUpdatingCharacters.value = true
                     appContext?.let { ctx ->
-                        val cacheFile = File(ctx.filesDir, "mod_cache_v2.json")
+                        val cacheFile = File(ctx.filesDir, ModRepository.MOD_CACHE_FILENAME)
                         if (cacheFile.exists()) cacheFile.delete()
                     }
                     characterRepository.updateCharacterData(quality)
@@ -773,6 +773,24 @@ class MainViewModel(private val savedStateHandle: SavedStateHandle) : ViewModel(
     }
 
 
+
+    fun refreshModsAndMetadata(dirUri: Uri) {
+        if (_isUpdatingCharacters.value) {
+            scanModSourceDirectory(dirUri)
+            return
+        }
+        _isUpdatingCharacters.value = true
+        viewModelScope.launch {
+            try {
+                characterRepository.updateCharacterData(_selectedQuality.value, force = true)
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "Error refreshing metadata", e)
+            } finally {
+                _isUpdatingCharacters.value = false
+                scanModSourceDirectory(dirUri)
+            }
+        }
+    }
 
     fun scanModSourceDirectory(dirUri: Uri) {
         pendingScanUri = dirUri

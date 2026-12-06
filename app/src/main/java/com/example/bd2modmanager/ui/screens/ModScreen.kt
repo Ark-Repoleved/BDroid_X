@@ -57,6 +57,7 @@ fun ModScreen(
     }
     val selectedMods by viewModel.selectedMods.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val isUpdatingCharacters by viewModel.isUpdatingCharacters.collectAsState()
     val showShimmer by viewModel.showShimmer.collectAsState()
     val context = LocalContext.current
     val isSearchActive by viewModel.isSearchActive.collectAsState()
@@ -66,12 +67,12 @@ fun ModScreen(
     val pullToRefreshState = rememberPullToRefreshState()
     if (pullToRefreshState.isRefreshing) {
         LaunchedEffect(true) {
-            modSourceDirectoryUri?.let { viewModel.scanModSourceDirectory(it) }
+            modSourceDirectoryUri?.let { viewModel.refreshModsAndMetadata(it) }
         }
     }
 
-    LaunchedEffect(isLoading) {
-        if (!isLoading) {
+    LaunchedEffect(isLoading, isUpdatingCharacters) {
+        if (!isLoading && !isUpdatingCharacters) {
             pullToRefreshState.endRefresh()
         }
     }
